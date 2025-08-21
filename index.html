@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Endless Runner</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 100;
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+
+        #gameOverScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 200;
+            color: white;
+            text-align: center;
+        }
+
+        #gameOverScreen h1 {
+            font-size: 48px;
+            margin-bottom: 20px;
+            color: #ff6b6b;
+        }
+
+        #gameOverScreen p {
+            font-size: 24px;
+            margin: 10px 0;
+        }
+
+        #restartBtn {
+            background: linear-gradient(45deg, #ff6b6b, #ffa500);
+            border: none;
+            padding: 15px 30px;
+            font-size: 20px;
+            color: white;
+            border-radius: 10px;
+            cursor: pointer;
+            margin-top: 20px;
+            transition: all 0.3s ease;
+        }
+
+        #restartBtn:hover {
+            transform: scale(1.1);
+            box-shadow: 0 5px 15px rgba(255, 107, 107, 0.4);
+        }
+
+        #startScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 300;
+            color: white;
+            text-align: center;
+        }
+
+        #startScreen h1 {
+            font-size: 56px;
+            margin-bottom: 20px;
+            background: linear-gradient(45deg, #ff6b6b, #ffa500, #4ecdc4);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        #startBtn {
+            background: linear-gradient(45deg, #4ecdc4, #44a08d);
+            border: none;
+            padding: 20px 40px;
+            font-size: 24px;
+            color: white;
+            border-radius: 15px;
+            cursor: pointer;
+            margin-top: 30px;
+            transition: all 0.3s ease;
+        }
+
+        #startBtn:hover {
+            transform: scale(1.1);
+            box-shadow: 0 8px 20px rgba(78, 205, 196, 0.4);
+        }
+
+        #controls {
+            margin-top: 30px;
+            font-size: 18px;
+            opacity: 0.8;
+        }
+
+        @media (max-width: 768px) {
+            #ui {
+                font-size: 20px;
+            }
+            #gameOverScreen h1 {
+                font-size: 36px;
+            }
+            #startScreen h1 {
+                font-size: 42px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <div id="ui">
+            <div>Skor: <span id="score">0</span></div>
+            <div>En Yüksek: <span id="highScore">0</span></div>
+        </div>
+
+        <div id="startScreen">
+            <h1>🏃 ENDLESS RUNNER 🏃</h1>
+            <p style="font-size: 20px; margin-bottom: 10px;">Engelleri atla, skorunu yükselt!</p>
+            <button id="startBtn">Oyuna Başla</button>
+            <div id="controls">
+                <p>⌨️ Bilgisayar: ←→ ok tuşları (hareket), Space (zıpla)</p>
+                <p>📱 Mobil: Parmağını kaydır</p>
+            </div>
+        </div>
+
+        <div id="gameOverScreen">
+            <h1>OYUN BİTTİ!</h1>
+            <p>Skorun: <span id="finalScore">0</span></p>
+            <p>En Yüksek Skorun: <span id="finalHighScore">0</span></p>
+            <button id="restartBtn">Tekrar Oyna</button>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        class EndlessRunner {
+            constructor() {
+                this.scene = null;
+                this.camera = null;
+                this.renderer = null;
+                this.player = null;
+                this.obstacles = [];
+                this.ground = [];
+                
+                this.gameState = 'start'; // 'start', 'playing', 'gameOver'
+                this.score = 0;
+                this.highScore = localStorage.getItem('highScore') || 0;
+                this.speed = 0.3;
+                this.baseSpeed = 0.3;
+                
+                this.playerLane = 1; // 0: sol, 1: orta, 2: sağ
+                this.isJumping = false;
+                this.jumpVelocity = 0;
+                this.gravity = -0.02;
+                
+                this.lanePositions = [-4, 0, 4];
+                
+                // Touch controls
+                this.touchStartX = 0;
+                this.touchStartY = 0;
+                this.touchThreshold = 50;
+                
+                // Road generation
+                this.groundSegmentLength = 20;
+                
+                this.init();
+                this.setupEventListeners();
+                this.updateUI();
+            }
+
+            init() {
+                // Scene setup
+                this.scene = new THREE.Scene();
+                this.scene.fog = new THREE.Fog(0x87CEEB, 50, 200);
+
+                // Camera
+                this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+                this.camera.position.set(0, 8, 12);
+                this.camera.lookAt(0, 2, 0);
+
+                // Renderer
+                this.renderer = new THREE.WebGLRenderer({ antialias: true });
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+                this.renderer.setClearColor(0x87CEEB);
+                this.renderer.shadowMap.enabled = true;
+                this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                document.getElementById('gameContainer').appendChild(this.renderer.domElement);
+
+                // Lighting
+                const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+                this.scene.add(ambientLight);
+
+                const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+                directionalLight.position.set(10, 20, 5);
+                directionalLight.castShadow = true;
+                directionalLight.shadow.mapSize.width = 2048;
+                directionalLight.shadow.mapSize.height = 2048;
+                this.scene.add(directionalLight);
+
+                this.createPlayer();
+                this.createInitialGround();
+            }
+
+            createPlayer() {
+                const group = new THREE.Group();
+                
+                // Body
+                const bodyGeometry = new THREE.CylinderGeometry(0.5, 0.4, 1.5, 8);
+                const bodyMaterial = new THREE.MeshLambertMaterial({ color: 0xff6b6b });
+                const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+                body.position.y = 1;
+                body.castShadow = true;
+                group.add(body);
+
+                // Head
+                const headGeometry = new THREE.SphereGeometry(0.4, 8, 8);
+                const headMaterial = new THREE.MeshLambertMaterial({ color: 0xffeb3b });
+                const head = new THREE.Mesh(headGeometry, headMaterial);
+                head.position.y = 2.2;
+                head.castShadow = true;
+                group.add(head);
+
+                // Arms
+                const armGeometry = new THREE.CylinderGeometry(0.15, 0.12, 0.8, 6);
+                const armMaterial = new THREE.MeshLambertMaterial({ color: 0xff6b6b });
+                
+                const leftArm = new THREE.Mesh(armGeometry, armMaterial);
+                leftArm.position.set(-0.8, 1.2, 0);
+                leftArm.rotation.z = 0.3;
+                leftArm.castShadow = true;
+                group.add(leftArm);
+                
+                const rightArm = new THREE.Mesh(armGeometry, armMaterial);
+                rightArm.position.set(0.8, 1.2, 0);
+                rightArm.rotation.z = -0.3;
+                rightArm.castShadow = true;
+                group.add(rightArm);
+
+                // Legs
+                const legGeometry = new THREE.CylinderGeometry(0.2, 0.18, 0.8, 6);
+                const legMaterial = new THREE.MeshLambertMaterial({ color: 0x2196f3 });
+                
+                const leftLeg = new THREE.Mesh(legGeometry, legMaterial);
+                leftLeg.position.set(-0.3, 0.2, 0);
+                leftLeg.castShadow = true;
+                group.add(leftLeg);
+                
+                const rightLeg = new THREE.Mesh(legGeometry, legMaterial);
+                rightLeg.position.set(0.3, 0.2, 0);
+                rightLeg.castShadow = true;
+                group.add(rightLeg);
+
+                group.position.set(this.lanePositions[this.playerLane], 0, 5);
+                this.player = group;
+                this.scene.add(this.player);
+            }
+
+            createInitialGround() {
+                // Başlangıçta overlap ile yol segmentleri oluştur
+                for (let i = 0; i < 15; i++) {
+                    this.createGroundSegment(i * (this.groundSegmentLength - 5) - 50);
+                }
+            }
+
+            createGroundSegment(z) {
+                const group = new THREE.Group();
+                
+                // Main road - büyük overlap ile
+                const roadGeometry = new THREE.BoxGeometry(15, 0.5, this.groundSegmentLength);
+                const roadMaterial = new THREE.MeshLambertMaterial({ color: 0x555555 });
+                const road = new THREE.Mesh(roadGeometry, roadMaterial);
+                road.position.set(0, -0.25, 0); // Group içinde merkezi konum
+                road.receiveShadow = true;
+                group.add(road);
+
+                // Lane dividers - sürekli çizgiler
+                for (let i = 0; i < 2; i++) {
+                    const dividerGeometry = new THREE.BoxGeometry(0.2, 0.1, this.groundSegmentLength);
+                    const dividerMaterial = new THREE.MeshLambertMaterial({ color: 0xffff00 });
+                    const divider = new THREE.Mesh(dividerGeometry, dividerMaterial);
+                    divider.position.set((i - 0.5) * 8, 0.05, 0);
+                    group.add(divider);
+                }
+
+                // Side grass areas
+                for (let side = -1; side <= 1; side += 2) {
+                    const grassGeometry = new THREE.BoxGeometry(20, 0.3, this.groundSegmentLength);
+                    const grassMaterial = new THREE.MeshLambertMaterial({ color: 0x4caf50 });
+                    const grass = new THREE.Mesh(grassGeometry, grassMaterial);
+                    grass.position.set(side * 17.5, -0.15, 0);
+                    grass.receiveShadow = true;
+                    group.add(grass);
+                }
+
+                // Trees on sides
+                if (Math.random() > 0.5) {
+                    for (let side = -1; side <= 1; side += 2) {
+                        const tree = this.createTree();
+                        tree.position.set(side * (12 + Math.random() * 8), 0, (Math.random() - 0.5) * this.groundSegmentLength);
+                        group.add(tree);
+                    }
+                }
+
+                // Group'un kendisini Z pozisyonuna yerleştir
+                group.position.z = z;
+                this.scene.add(group);
+                this.ground.push(group);
+            }
+
+            createTree() {
+                const group = new THREE.Group();
+                
+                // Trunk
+                const trunkGeometry = new THREE.CylinderGeometry(0.3, 0.4, 3, 8);
+                const trunkMaterial = new THREE.MeshLambertMaterial({ color: 0x8d5524 });
+                const trunk = new THREE.Mesh(trunkGeometry, trunkMaterial);
+                trunk.position.y = 1.5;
+                trunk.castShadow = true;
+                group.add(trunk);
+
+                // Leaves
+                const leavesGeometry = new THREE.SphereGeometry(2, 8, 8);
+                const leavesMaterial = new THREE.MeshLambertMaterial({ color: 0x4caf50 });
+                const leaves = new THREE.Mesh(leavesGeometry, leavesMaterial);
+                leaves.position.y = 4;
+                leaves.castShadow = true;
+                group.add(leaves);
+
+                return group;
+            }
+
+            createObstacle(lane, z) {
+                const obstacles = [
+                    () => this.createBox(),
+                    () => this.createBarrier()
+                ];
+                
+                const obstacle = obstacles[Math.floor(Math.random() * obstacles.length)]();
+                obstacle.position.set(this.lanePositions[lane], 0, z);
+                this.obstacles.push(obstacle);
+                this.scene.add(obstacle);
+            }
+
+            createBox() {
+                const geometry = new THREE.BoxGeometry(1.5, 1.5, 1.5);
+                const material = new THREE.MeshLambertMaterial({ color: 0xff9800 });
+                const box = new THREE.Mesh(geometry, material);
+                box.position.y = 0.75;
+                box.castShadow = true;
+                return box;
+            }
+
+            createBarrier() {
+                const group = new THREE.Group();
+                
+                for (let i = 0; i < 3; i++) {
+                    const geometry = new THREE.CylinderGeometry(0.1, 0.1, 2, 8);
+                    const material = new THREE.MeshLambertMaterial({ color: 0xf44336 });
+                    const pole = new THREE.Mesh(geometry, material);
+                    pole.position.set((i - 1) * 0.7, 1, 0);
+                    pole.castShadow = true;
+                    group.add(pole);
+                }
+                
+                const barGeometry = new THREE.BoxGeometry(2.5, 0.2, 0.2);
+                const barMaterial = new THREE.MeshLambertMaterial({ color: 0xf44336 });
+                const bar = new THREE.Mesh(barGeometry, barMaterial);
+                bar.position.y = 1.5;
+                bar.castShadow = true;
+                group.add(bar);
+                
+                return group;
+            }
+
+            setupEventListeners() {
+                // Keyboard controls
+                document.addEventListener('keydown', (event) => {
+                    if (this.gameState !== 'playing') return;
+                    
+                    switch(event.code) {
+                        case 'ArrowLeft':
+                            this.moveLeft();
+                            break;
+                        case 'ArrowRight':
+                            this.moveRight();
+                            break;
+                        case 'Space':
+                            event.preventDefault();
+                            this.jump();
+                            break;
+                    }
+                });
+
+                // Touch controls
+                document.addEventListener('touchstart', (e) => {
+                    this.touchStartX = e.touches[0].clientX;
+                    this.touchStartY = e.touches[0].clientY;
+                });
+
+                document.addEventListener('touchend', (e) => {
+                    if (this.gameState !== 'playing') return;
+                    
+                    const touchEndX = e.changedTouches[0].clientX;
+                    const touchEndY = e.changedTouches[0].clientY;
+                    
+                    const deltaX = touchEndX - this.touchStartX;
+                    const deltaY = touchEndY - this.touchStartY;
+                    
+                    if (Math.abs(deltaX) > Math.abs(deltaY)) {
+                        if (Math.abs(deltaX) > this.touchThreshold) {
+                            if (deltaX > 0) {
+                                this.moveRight();
+                            } else {
+                                this.moveLeft();
+                            }
+                        }
+                    } else {
+                        if (Math.abs(deltaY) > this.touchThreshold && deltaY < 0) {
+                            this.jump();
+                        }
+                    }
+                });
+
+                // UI controls
+                document.getElementById('startBtn').addEventListener('click', () => {
+                    this.startGame();
+                });
+
+                document.getElementById('restartBtn').addEventListener('click', () => {
+                    this.restartGame();
+                });
+
+                // Window resize
+                window.addEventListener('resize', () => {
+                    this.camera.aspect = window.innerWidth / window.innerHeight;
+                    this.camera.updateProjectionMatrix();
+                    this.renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+            }
+
+            moveLeft() {
+                if (this.playerLane > 0) {
+                    this.playerLane--;
+                    this.animatePlayerMovement();
+                }
+            }
+
+            moveRight() {
+                if (this.playerLane < 2) {
+                    this.playerLane++;
+                    this.animatePlayerMovement();
+                }
+            }
+
+            animatePlayerMovement() {
+                const targetX = this.lanePositions[this.playerLane];
+                const currentX = this.player.position.x;
+                const duration = 200;
+                const startTime = Date.now();
+
+                const animate = () => {
+                    const elapsed = Date.now() - startTime;
+                    const progress = Math.min(elapsed / duration, 1);
+                    const easeProgress = 1 - Math.pow(1 - progress, 3);
+                    
+                    this.player.position.x = currentX + (targetX - currentX) * easeProgress;
+                    
+                    if (progress < 1) {
+                        requestAnimationFrame(animate);
+                    }
+                };
+                animate();
+            }
+
+            jump() {
+                if (!this.isJumping) {
+                    this.isJumping = true;
+                    this.jumpVelocity = 0.4;
+                }
+            }
+
+            updateJump() {
+                if (this.isJumping) {
+                    this.player.position.y += this.jumpVelocity;
+                    this.jumpVelocity += this.gravity;
+                    
+                    if (this.player.position.y <= 0) {
+                        this.player.position.y = 0;
+                        this.isJumping = false;
+                        this.jumpVelocity = 0;
+                    }
+                }
+            }
+
+            checkCollisions() {
+                const playerBox = new THREE.Box3().setFromObject(this.player);
+                
+                for (let i = this.obstacles.length - 1; i >= 0; i--) {
+                    const obstacle = this.obstacles[i];
+                    const obstacleBox = new THREE.Box3().setFromObject(obstacle);
+                    
+                    if (playerBox.intersectsBox(obstacleBox)) {
+                        this.gameOver();
+                        return;
+                    }
+                }
+            }
+
+            updateGame() {
+                if (this.gameState !== 'playing') return;
+
+                this.updateJump();
+
+                // Move obstacles towards player
+                this.obstacles.forEach((obstacle, index) => {
+                    obstacle.position.z += this.speed;
+                    
+                    if (obstacle.position.z > 20) {
+                        this.scene.remove(obstacle);
+                        this.obstacles.splice(index, 1);
+                    }
+                });
+
+                // Move ground towards player
+                this.ground.forEach((segment, index) => {
+                    segment.position.z += this.speed;
+                    
+                    if (segment.position.z > 30) {
+                        this.scene.remove(segment);
+                        this.ground.splice(index, 1);
+                    }
+                });
+
+                // Generate new ground continuously
+                while (this.ground.length < 15) {
+                    // Son segment'in pozisyonunu al
+                    const lastSegment = this.ground[this.ground.length - 1];
+                    const lastZ = lastSegment ? lastSegment.position.z : -50;
+                    // Yeni segment'i 5 birim overlap ile oluştur
+                    this.createGroundSegment(lastZ - (this.groundSegmentLength - 5));
+                }
+
+                // Generate obstacles
+                if (Math.random() < 0.015) {
+                    const lane = Math.floor(Math.random() * 3);
+                    this.createObstacle(lane, -60 - Math.random() * 20);
+                }
+
+                // Update score and speed
+                this.score += 1;
+                this.speed = this.baseSpeed + (this.score * 0.0001);
+
+                this.checkCollisions();
+                this.updateUI();
+            }
+
+            startGame() {
+                this.gameState = 'playing';
+                document.getElementById('startScreen').style.display = 'none';
+                this.animate();
+            }
+
+            gameOver() {
+                this.gameState = 'gameOver';
+                
+                if (this.score > this.highScore) {
+                    this.highScore = this.score;
+                    localStorage.setItem('highScore', this.highScore);
+                }
+                
+                document.getElementById('finalScore').textContent = this.score;
+                document.getElementById('finalHighScore').textContent = this.highScore;
+                document.getElementById('gameOverScreen').style.display = 'flex';
+            }
+
+            restartGame() {
+                // Reset game state
+                this.gameState = 'start';
+                this.score = 0;
+                this.speed = this.baseSpeed;
+                this.playerLane = 1;
+                this.isJumping = false;
+                this.jumpVelocity = 0;
+
+                // Reset player position
+                this.player.position.set(this.lanePositions[this.playerLane], 0, 5);
+
+                // Clear obstacles
+                this.obstacles.forEach(obstacle => this.scene.remove(obstacle));
+                this.obstacles = [];
+
+                // Clear ground
+                this.ground.forEach(segment => this.scene.remove(segment));
+                this.ground = [];
+
+                // Recreate initial ground
+                this.createInitialGround();
+
+                // Hide screens
+                document.getElementById('gameOverScreen').style.display = 'none';
+                document.getElementById('startScreen').style.display = 'flex';
+
+                this.updateUI();
+            }
+
+            updateUI() {
+                document.getElementById('score').textContent = this.score;
+                document.getElementById('highScore').textContent = this.highScore;
+            }
+
+            animate() {
+                if (this.gameState === 'playing') {
+                    requestAnimationFrame(() => this.animate());
+                }
+                
+                this.updateGame();
+                this.renderer.render(this.scene, this.camera);
+            }
+        }
+
+        // Start the game
+        const game = new EndlessRunner();
+    </script>
+</body>
+</html>
